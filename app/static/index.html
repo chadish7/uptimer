@@ -92,13 +92,27 @@ function chart(canvas, w, buckets, kind) {
   const g = canvas.getContext('2d'); g.scale(dpr, dpr);
   const L = 36, R = 6, T = 6, B = 18, pw = W - L - R, ph = H - T - B;
   const x = t => L + (t - w.start) / (w.end - w.start) * pw;
-  const dataMax = kind === 'lat' ? Math.max(0, ...buckets.map(b => b.avg || 0)) : Math.max(0, ...buckets.map(b => lossPct(b.lost, b.n)));
-  const step = niceStep(Math.max(dataMax * 1.15, kind === 'lat' ? 1 : 0.4) / 4), ymax = step * 4;
+  let ymin = 0, ymax, step;
+  if (kind === 'lat') {
+    const av = buckets.filter(b => b.avg != null).map(b => b.avg);
+    const hi = av.length ? Math.max(...av) : 10, lo = av.length ? Math.min(...av) : 0;
+    const pad = Math.max((hi - lo) * 0.15, 0.5);
+    step = niceStep(Math.max(hi - lo + 2 * pad, 2) / 4);
+    for (let i = 0; i < 20; i++) {
+      ymin = Math.max(0, Math.floor((lo - pad) / step) * step);
+      if (ymin + 4 * step >= hi + pad) break;
+      step = niceStep(step * 1.01);
+    }
+    ymax = ymin + 4 * step;
+  } else {
+    const m = Math.max(0, ...buckets.map(b => lossPct(b.lost, b.n)));
+    step = niceStep(Math.max(m * 1.15, 0.4) / 4); ymax = step * 4;
+  }
   const dec = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
-  const y = v => T + ph - Math.min(v, ymax) / ymax * ph;
+  const y = v => T + ph - (Math.min(Math.max(v, ymin), ymax) - ymin) / (ymax - ymin) * ph;
   g.font = '10px system-ui'; g.fillStyle = css('--mut'); g.strokeStyle = css('--line'); g.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
-    const v = ymax * i / 4, yy = y(v);
+    const v = ymin + step * i, yy = y(v);
     g.beginPath(); g.moveTo(L, yy); g.lineTo(W - R, yy); g.stroke();
     g.textAlign = 'right'; g.fillText(v.toFixed(dec), L - 4, yy + 3);
   }
