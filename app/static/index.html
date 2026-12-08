@@ -25,7 +25,8 @@ canvas{width:100%;display:block;touch-action:pan-y}
 #tip{min-height:18px;font-size:13px;color:var(--mut);margin-top:4px}
 .days{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:5px}
 .day{border:2px solid transparent;border-radius:8px;padding:5px 0;text-align:center;font-size:11px;color:#04130a;cursor:pointer;min-height:44px;background:#475569}
-.day b{display:block;font-size:14px}.day.sel{border-color:#fff}
+.day b{display:block;font-size:14px}.day.sel{border-color:#fff}.day.off{opacity:.35;cursor:default}
+button:disabled{opacity:.35}
 .ev{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
 .ev:first-of-type{border-top:0}
 .tag{font-size:11px;border-radius:5px;padding:1px 6px;color:#111;font-weight:700}
@@ -171,30 +172,43 @@ async function loadDays() {
   const end = new Date(d0); end.setDate(end.getDate() + 1);
   const ser = await api('series', {target, start: Math.floor(start/1000), end: Math.floor(end/1000), bucket: 86400, offset: tzOff()});
   const byT = {}; ser.forEach(b => byT[b.t] = b);
-  let html = '';
+  let html = ''; const fd = firstDay();
   for (let i = 0; i < 30; i++) {
     const d = new Date(start); d.setDate(d.getDate() + i);
     const b = byT[Math.floor(d/1000)], p = b ? lossPct(b.lost, b.n) : null;
     const col = p == null ? '#475569' : p === 0 ? '#22c55e' : p < 1 ? '#a3e635' : p < 5 ? '#f59e0b' : '#ef4444';
+    const off = (fd && d < fd) ? ' off' : '';
     const sel = day && day.getTime() === d.getTime() ? ' sel' : '';
-    html += '<div class="day' + sel + '" style="background:' + col + '" data-d="' + d.getTime() + '" title="' + (p == null ? 'no data' : fmtPct(p) + ' loss') + '"><b>' + d.getDate() + '</b>' + (p == null ? '–' : fmtPct(p)) + '</div>';
+    html += '<div class="day' + sel + off + '" style="background:' + col + '" data-d="' + d.getTime() + '" title="' + (p == null ? 'no data' : fmtPct(p) + ' loss') + '"><b>' + d.getDate() + '</b>' + (p == null ? '–' : fmtPct(p)) + '</div>';
   }
   $('days').innerHTML = html;
 }
 
+function firstDay() {
+  const f = cfg.first && cfg.first[target];
+  if (!f) return null;
+  const d = new Date(f * 1000); d.setHours(0,0,0,0); return d;
+}
 function render() {
   $('tabs').innerHTML = Object.keys(RANGES).map(k => '<button data-r="' + k + '" class="' + (!day && k === range ? 'on' : '') + '">' + k + '</button>').join('');
   $('nav').hidden = !day;
   if (day) $('daylabel').textContent = day.toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'});
   const today = new Date(); today.setHours(0,0,0,0);
+  const fd = firstDay();
   $('next').disabled = !day || day >= today;
+  $('prev').disabled = !day || !fd || day <= fd;
   load(); loadDays();
 }
-function shiftDay(n) { const d = new Date(day); d.setDate(d.getDate() + n); day = d; render(); }
+async function shiftDay(n) {
+  const d = new Date(day); d.setDate(d.getDate() + n);
+  const fd = firstDay(), today = new Date(); today.setHours(0,0,0,0);
+  if (isNaN(d) || d > today || (fd && d < fd)) return;
+  day = d; render();
+}
 $('tabs').onclick = e => { const r = e.target.dataset.r; if (r) { range = r; day = null; render(); } };
-$('days').onclick = e => { const el = e.target.closest('.day'); if (el) { day = new Date(+el.dataset.d); render(); window.scrollTo({top: 0, behavior: 'smooth'}); } };
+$('days').onclick = e => { const el = e.target.closest('.day'); if (el && !el.classList.contains('off')) { day = new Date(+el.dataset.d); render(); window.scrollTo({top: 0, behavior: 'smooth'}); } };
 $('prev').onclick = () => shiftDay(-1); $('next').onclick = () => shiftDay(1);
-$('target').onchange = e => { target = e.target.value; render(); };
+$('target').onchange = async e => { target = e.target.value; cfg = await api('config', {}); render(); };
 addEventListener('resize', () => load());
 attachTip($('lat')); attachTip($('loss'));
 
@@ -204,7 +218,7 @@ attachTip($('lat')); attachTip($('loss'));
   $('target').innerHTML = cfg.targets.map(t => '<option>' + t + '</option>').join('');
   $('sub').textContent = 'ping every ' + cfg.interval + 's';
   render();
-  setInterval(() => { if (!day || day.getTime() === new Date().setHours(0,0,0,0)) { load(); } }, 30000);
+  setInterval(async () => { cfg = await api('config', {}); if (!day || day.getTime() === new Date().setHours(0,0,0,0)) { load(); } }, 30000);
 })();
 </script>
 </body>

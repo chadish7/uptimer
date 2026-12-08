@@ -145,9 +145,11 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if u.path == "/api/config":
+            with connect() as c:
+                first = {t: c.execute("SELECT MIN(ts) FROM ping WHERE target = ?", (t,)).fetchone()[0] for t in TARGETS}
             return self.send(200, json.dumps({
                 "targets": TARGETS, "interval": INTERVAL, "outageMinLosses": OUTAGE_MIN_LOSSES,
-                "now": int(time.time())}).encode(), "application/json")
+                "first": first, "now": int(time.time())}).encode(), "application/json")
         if u.path in ("/api/series", "/api/events"):
             target = q.get("target", [TARGETS[0]])[0]
             if target not in TARGETS:
