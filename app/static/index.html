@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>Uptimer</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--line:#334155;--fg:#e2e8f0;--mut:#94a3b8;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--acc:#38bdf8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:900px;margin:0 auto;padding:12px}
+h1{font-size:20px;margin:4px 0 12px;display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--mut);display:inline-block}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+button,select{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px 14px;font:inherit;min-height:40px}
+button.on{background:var(--acc);color:#04202e;border-color:var(--acc);font-weight:600}
+.tabs{display:flex;gap:6px;flex:1}.tabs button{flex:1;padding:9px 4px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.card{background:var(--card);border-radius:10px;padding:10px 12px}
+.card .v{font-size:22px;font-weight:700}.card .l{color:var(--mut);font-size:12px}
+.panel{background:var(--card);border-radius:10px;padding:10px;margin-bottom:10px}
+.panel h2{font-size:13px;color:var(--mut);margin:0 0 6px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+canvas{width:100%;display:block;touch-action:pan-y}
+#tip{min-height:18px;font-size:13px;color:var(--mut);margin-top:4px}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:5px}
+.day{border:2px solid transparent;border-radius:8px;padding:5px 0;text-align:center;font-size:11px;color:#04130a;cursor:pointer;min-height:44px;background:#475569}
+.day b{display:block;font-size:14px}.day.sel{border-color:#fff}
+.ev{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.ev:first-of-type{border-top:0}
+.tag{font-size:11px;border-radius:5px;padding:1px 6px;color:#111;font-weight:700}
+.tag.outage{background:var(--bad)}.tag.loss{background:var(--warn)}
+.mut{color:var(--mut)}
+.nav{display:flex;align-items:center;gap:8px;margin-bottom:10px}.nav .t{flex:1;text-align:center;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="dot" id="status"></span>Uptimer <span class="mut" style="font-size:13px;font-weight:400" id="sub"></span></h1>
+  <div class="row">
+    <div class="tabs" id="tabs"></div>
+    <select id="target" aria-label="Target"></select>
+  </div>
+  <div class="nav" id="nav" hidden>
+    <button id="prev">&larr;</button><div class="t" id="daylabel"></div><button id="next">&rarr;</button>
+  </div>
+  <div class="cards">
+    <div class="card"><div class="v" id="c-loss">-</div><div class="l">Packet loss</div></div>
+    <div class="card"><div class="v" id="c-avg">-</div><div class="l">Avg latency</div></div>
+    <div class="card"><div class="v" id="c-out">-</div><div class="l">Outages</div></div>
+  </div>
+  <div class="panel"><h2>Latency (ms)</h2><canvas id="lat" height="190"></canvas></div>
+  <div class="panel"><h2>Packet loss (%)</h2><canvas id="loss" height="110"></canvas><div id="tip"></div></div>
+  <div class="panel"><h2>Last 30 days <span class="mut" style="text-transform:none">(tap a day)</span></h2><div class="days" id="days"></div></div>
+  <div class="panel"><h2 id="evh">Events</h2><div id="events"></div></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const RANGES = {
+  '1h': {label:'1 hour', secs:3600, bucket:30},
+  '24h':{label:'24 hours', secs:86400, bucket:300},
+  '7d': {label:'7 days', secs:7*86400, bucket:1800},
+  '30d':{label:'30 days', secs:30*86400, bucket:7200},
+};
+let cfg, target, range = '24h', day = null; // day = Date at local midnight, or null
+const tzOff = () => -new Date().getTimezoneOffset() * 60;
+const api = async (p, q) => (await fetch('/api/' + p + '?' + new URLSearchParams(q))).json();
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmtDur = s => s < 60 ? s + 's' : s < 3600 ? Math.floor(s/60) + 'm ' + (s%60) + 's' : Math.floor(s/3600) + 'h ' + Math.floor(s%3600/60) + 'm';
+const pad = n => String(n).padStart(2, '0');
+const hm = t => { const d = new Date(t*1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const fmtT = t => { const d = new Date(t*1000); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'}) + ' ' + hm(t); };
+const lossPct = (l, n) => n ? l / n * 100 : 0;
+const fmtPct = p => p === 0 ? '0%' : p < 0.1 ? '<0.1%' : p.toFixed(p < 10 ? 1 : 0) + '%';
+
+function window_() {
+  if (day) { const s = Math.floor(day.getTime()/1000); return {start: s, end: s + 86400, bucket: 300}; }
+  const r = RANGES[range], end = Math.floor(Date.now()/1000) + 1;
+  return {start: end - r.secs, end, bucket: r.bucket};
+}
+
+function chart(canvas, w, buckets, kind) {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = +canvas.getAttribute('height');
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr);
+  const L = 36, R = 6, T = 6, B = 18, pw = W - L - R, ph = H - T - B;
+  const x = t => L + (t - w.start) / (w.end - w.start) * pw;
+  let ymax;
+  if (kind === 'lat') {
+    const m = Math.max(0, ...buckets.map(b => b.avg || 0));
+    ymax = Math.max(20, Math.ceil(m * 1.4 / 10) * 10);
+  } else ymax = Math.max(5, Math.ceil(Math.max(0, ...buckets.map(b => lossPct(b.lost, b.n))) / 5) * 5);
+  const y = v => T + ph - Math.min(v, ymax) / ymax * ph;
+  g.font = '10px system-ui'; g.fillStyle = css('--mut'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const v = ymax * i / 4, yy = y(v);
+    g.beginPath(); g.moveTo(L, yy); g.lineTo(W - R, yy); g.stroke();
+    g.textAlign = 'right'; g.fillText(Math.round(v), L - 4, yy + 3);
+  }
+  g.textAlign = 'center';
+  for (let i = 0; i <= 4; i++) {
+    const t = w.start + (w.end - w.start) * i / 4;
+    const d = new Date(t*1000);
+    const s = (w.end - w.start) > 2*86400 ? (d.getMonth()+1) + '/' + d.getDate() : hm(t);
+    g.fillText(s, Math.min(Math.max(x(t), L + 14), W - R - 14), H - 4);
+  }
+  const bw = Math.max(1.5, w.bucket / (w.end - w.start) * pw);
+  if (kind === 'lat') {
+    g.fillStyle = 'rgba(56,189,248,.18)';
+    buckets.forEach(b => { if (b.max != null) { const top = y(b.max), bot = y(b.min); g.fillRect(x(b.t), top, bw, Math.max(1, bot - top)); } });
+    g.strokeStyle = css('--acc'); g.lineWidth = 1.5; g.beginPath();
+    let pen = false, prev = null;
+    buckets.forEach(b => {
+      if (b.avg == null) { pen = false; return; }
+      const px = x(b.t) + bw / 2;
+      if (!pen || (prev != null && b.t - prev > w.bucket * 2.5)) g.moveTo(px, y(b.avg)); else g.lineTo(px, y(b.avg));
+      pen = true; prev = b.t;
+    });
+    g.stroke();
+    g.fillStyle = css('--bad');
+    buckets.forEach(b => { if (b.n && b.lost === b.n) g.fillRect(x(b.t), T, bw, ph); });
+  } else {
+    buckets.forEach(b => {
+      const p = lossPct(b.lost, b.n); if (!p) return;
+      g.fillStyle = p >= 50 ? css('--bad') : css('--warn');
+      const yy = y(p); g.fillRect(x(b.t), yy, bw, T + ph - yy);
+    });
+  }
+  canvas._info = {w, buckets, x, bw};
+}
+
+function attachTip(c) {
+  const show = e => {
+    const i = c._info; if (!i) return;
+    const r = c.getBoundingClientRect(), px = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    let best = null, bd = 1e9;
+    i.buckets.forEach(b => { const d = Math.abs(i.x(b.t) + i.bw/2 - px); if (d < bd) { bd = d; best = b; } });
+    $('tip').textContent = best && bd < 30 ?
+      fmtT(best.t) + ' · avg ' + (best.avg ?? '–') + ' ms (' + (best.min ?? '–') + '–' + (best.max ?? '–') + ') · loss ' + fmtPct(lossPct(best.lost, best.n)) + ' (' + best.lost + '/' + best.n + ')' : '';
+  };
+  c.addEventListener('pointermove', show); c.addEventListener('pointerdown', show);
+}
+
+async function load() {
+  const w = window_(), t = target;
+  const [ser, evs] = await Promise.all([
+    api('series', {target: t, start: w.start, end: w.end, bucket: w.bucket, offset: tzOff()}),
+    api('events', {target: t, start: w.start, end: w.end}),
+  ]);
+  const n = ser.reduce((a, b) => a + b.n, 0), lost = ser.reduce((a, b) => a + b.lost, 0);
+  const wsum = ser.reduce((a, b) => a + (b.avg || 0) * (b.n - b.lost), 0), ok = n - lost;
+  $('c-loss').textContent = n ? fmtPct(lossPct(lost, n)) : '-';
+  $('c-loss').style.color = !n ? '' : lost === 0 ? css('--ok') : lossPct(lost, n) > 2 ? css('--bad') : css('--warn');
+  $('c-avg').textContent = ok ? (wsum / ok).toFixed(1) + ' ms' : '-';
+  const outs = evs.filter(e => e.kind === 'outage');
+  $('c-out').textContent = n ? outs.length : '-';
+  chart($('lat'), w, ser, 'lat'); chart($('loss'), w, ser, 'loss'); $('tip').textContent = '';
+  $('evh').textContent = 'Events · ' + (day ? day.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'}) : RANGES[range].label);
+  $('events').innerHTML = evs.length ? evs.map(e =>
+    '<div class="ev"><div><span class="tag ' + e.kind + '">' + (e.kind === 'outage' ? 'OUTAGE' : 'LOSS') + '</span> ' +
+    fmtT(e.start) + (e.duration > 60 ? ' → ' + hm(e.end) : '') + '</div><div class="mut">' + fmtDur(e.duration) + ' · ' + e.lost + ' pkts</div></div>').join('')
+    : '<div class="mut">No packet loss recorded' + (n ? '.' : ' (no data).') + '</div>';
+  const last = ser.length ? ser[ser.length - 1] : null;
+  $('status').style.background = !last ? css('--mut') : (last.lost === last.n ? css('--bad') : last.lost ? css('--warn') : css('--ok'));
+}
+
+async function loadDays() {
+  const d0 = new Date(); d0.setHours(0,0,0,0);
+  const start = new Date(d0); start.setDate(start.getDate() - 29);
+  const end = new Date(d0); end.setDate(end.getDate() + 1);
+  const ser = await api('series', {target, start: Math.floor(start/1000), end: Math.floor(end/1000), bucket: 86400, offset: tzOff()});
+  const byT = {}; ser.forEach(b => byT[b.t] = b);
+  let html = '';
+  for (let i = 0; i < 30; i++) {
+    const d = new Date(start); d.setDate(d.getDate() + i);
+    const b = byT[Math.floor(d/1000)], p = b ? lossPct(b.lost, b.n) : null;
+    const col = p == null ? '#475569' : p === 0 ? '#22c55e' : p < 1 ? '#a3e635' : p < 5 ? '#f59e0b' : '#ef4444';
+    const sel = day && day.getTime() === d.getTime() ? ' sel' : '';
+    html += '<div class="day' + sel + '" style="background:' + col + '" data-d="' + d.getTime() + '" title="' + (p == null ? 'no data' : fmtPct(p) + ' loss') + '"><b>' + d.getDate() + '</b>' + (p == null ? '–' : fmtPct(p)) + '</div>';
+  }
+  $('days').innerHTML = html;
+}
+
+function render() {
+  $('tabs').innerHTML = Object.keys(RANGES).map(k => '<button data-r="' + k + '" class="' + (!day && k === range ? 'on' : '') + '">' + k + '</button>').join('');
+  $('nav').hidden = !day;
+  if (day) $('daylabel').textContent = day.toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'});
+  const today = new Date(); today.setHours(0,0,0,0);
+  $('next').disabled = !day || day >= today;
+  load(); loadDays();
+}
+function shiftDay(n) { const d = new Date(day); d.setDate(d.getDate() + n); day = d; render(); }
+$('tabs').onclick = e => { const r = e.target.dataset.r; if (r) { range = r; day = null; render(); } };
+$('days').onclick = e => { const el = e.target.closest('.day'); if (el) { day = new Date(+el.dataset.d); render(); window.scrollTo({top: 0, behavior: 'smooth'}); } };
+$('prev').onclick = () => shiftDay(-1); $('next').onclick = () => shiftDay(1);
+$('target').onchange = e => { target = e.target.value; render(); };
+addEventListener('resize', () => load());
+attachTip($('lat')); attachTip($('loss'));
+
+(async () => {
+  cfg = await api('config', {});
+  target = cfg.targets[0];
+  $('target').innerHTML = cfg.targets.map(t => '<option>' + t + '</option>').join('');
+  $('sub').textContent = 'ping every ' + cfg.interval + 's';
+  render();
+  setInterval(() => { if (!day || day.getTime() === new Date().setHours(0,0,0,0)) { load(); } }, 30000);
+})();
+</script>
+</body>
+</html>

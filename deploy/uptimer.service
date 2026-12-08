@@ -1,0 +1,19 @@
+[Unit]
+Description=Uptimer ping monitor and web UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cheridesigns-uptime
+WorkingDirectory=/home/cheridesigns-uptime/app
+Environment=UPTIMER_DB=/home/cheridesigns-uptime/data/uptimer.db
+Environment=UPTIMER_PORT=8750
+ExecStart=/usr/bin/python3 /home/cheridesigns-uptime/app/uptimer.py
+Restart=always
+RestartSec=3
+ProtectSystem=strict
+ReadWritePaths=/home/cheridesigns-uptime/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
