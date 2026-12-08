@@ -49,8 +49,8 @@ canvas{width:100%;display:block;touch-action:pan-y}
     <div class="card"><div class="v" id="c-avg">-</div><div class="l">Avg latency</div></div>
     <div class="card"><div class="v" id="c-out">-</div><div class="l">Outages</div></div>
   </div>
-  <div class="panel"><h2>Latency (ms)</h2><canvas id="lat" height="190"></canvas></div>
-  <div class="panel"><h2>Packet loss (%)</h2><canvas id="loss" height="110"></canvas><div id="tip"></div></div>
+  <div class="panel"><h2>Latency (ms)</h2><canvas id="lat" data-h="190"></canvas></div>
+  <div class="panel"><h2>Packet loss (%)</h2><canvas id="loss" data-h="110"></canvas><div id="tip"></div></div>
   <div class="panel"><h2>Last 30 days <span class="mut" style="text-transform:none">(tap a day)</span></h2><div class="days" id="days"></div></div>
   <div class="panel"><h2 id="evh">Events</h2><div id="events"></div></div>
 </main>
@@ -80,7 +80,8 @@ function window_() {
 }
 
 function chart(canvas, w, buckets, kind) {
-  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = +canvas.getAttribute('height');
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = +canvas.dataset.h;
+  canvas.style.height = H + 'px';
   canvas.width = W * dpr; canvas.height = H * dpr;
   const g = canvas.getContext('2d'); g.scale(dpr, dpr);
   const L = 36, R = 6, T = 6, B = 18, pw = W - L - R, ph = H - T - B;
