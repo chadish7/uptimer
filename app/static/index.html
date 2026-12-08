@@ -80,6 +80,11 @@ function window_() {
   return {start: end - r.secs, end, bucket: r.bucket};
 }
 
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+
 function chart(canvas, w, buckets, kind) {
   const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = +canvas.dataset.h;
   canvas.style.height = H + 'px';
@@ -87,17 +92,15 @@ function chart(canvas, w, buckets, kind) {
   const g = canvas.getContext('2d'); g.scale(dpr, dpr);
   const L = 36, R = 6, T = 6, B = 18, pw = W - L - R, ph = H - T - B;
   const x = t => L + (t - w.start) / (w.end - w.start) * pw;
-  let ymax;
-  if (kind === 'lat') {
-    const m = Math.max(0, ...buckets.map(b => b.avg || 0));
-    ymax = Math.max(20, Math.ceil(m * 1.4 / 10) * 10);
-  } else ymax = Math.max(5, Math.ceil(Math.max(0, ...buckets.map(b => lossPct(b.lost, b.n))) / 5) * 5);
+  const dataMax = kind === 'lat' ? Math.max(0, ...buckets.map(b => b.avg || 0)) : Math.max(0, ...buckets.map(b => lossPct(b.lost, b.n)));
+  const step = niceStep(Math.max(dataMax * 1.15, kind === 'lat' ? 1 : 0.4) / 4), ymax = step * 4;
+  const dec = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
   const y = v => T + ph - Math.min(v, ymax) / ymax * ph;
   g.font = '10px system-ui'; g.fillStyle = css('--mut'); g.strokeStyle = css('--line'); g.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const v = ymax * i / 4, yy = y(v);
     g.beginPath(); g.moveTo(L, yy); g.lineTo(W - R, yy); g.stroke();
-    g.textAlign = 'right'; g.fillText(Math.round(v), L - 4, yy + 3);
+    g.textAlign = 'right'; g.fillText(v.toFixed(dec), L - 4, yy + 3);
   }
   g.textAlign = 'center';
   for (let i = 0; i <= 4; i++) {
