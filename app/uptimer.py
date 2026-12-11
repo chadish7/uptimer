@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("UPTIMER_DB", os.path.join(BASE, "data", "uptimer.db"))
-TARGETS = [t.strip() for t in os.environ.get("UPTIMER_TARGETS", "8.8.8.8,1.1.1.1,192.168.1.1").split(",") if t.strip()]
+TARGETS = [t.strip() for t in os.environ.get("UPTIMER_TARGETS", "8.8.8.8,1.1.1.1,192.168.1.1,192.168.1.2,192.168.1.20").split(",") if t.strip()]
 INTERVAL = float(os.environ.get("UPTIMER_INTERVAL", "5"))
 RETENTION_DAYS = int(os.environ.get("UPTIMER_RETENTION_DAYS", "90"))
 HOST = os.environ.get("UPTIMER_HOST", "127.0.0.1")
