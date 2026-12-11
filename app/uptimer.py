@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("UPTIMER_DB", os.path.join(BASE, "data", "uptimer.db"))
-TARGETS = [t.strip() for t in os.environ.get("UPTIMER_TARGETS", "8.8.8.8,1.1.1.1").split(",") if t.strip()]
+TARGETS = [t.strip() for t in os.environ.get("UPTIMER_TARGETS", "8.8.8.8,1.1.1.1,192.168.1.1").split(",") if t.strip()]
 INTERVAL = float(os.environ.get("UPTIMER_INTERVAL", "5"))
 RETENTION_DAYS = int(os.environ.get("UPTIMER_RETENTION_DAYS", "90"))
 HOST = os.environ.get("UPTIMER_HOST", "127.0.0.1")
@@ -166,6 +166,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(400, b'{"error":"too many buckets"}', "application/json")
                 data = series(target, start, end, bucket, offset)
             return self.send(200, json.dumps(data).encode(), "application/json")
+        if u.path in ("/favicon.svg", "/favicon.ico"):
+            with open(os.path.join(BASE, "static", "favicon.svg"), "rb") as f:
+                return self.send(200, f.read(), "image/svg+xml", cache="public, max-age=86400")
         if u.path in ("/", "/index.html"):
             with open(os.path.join(BASE, "static", "index.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")

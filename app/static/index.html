@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
 <title>Uptimer</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/favicon.svg">
 <style>
 :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--fg:#e2e8f0;--mut:#94a3b8;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--acc:#38bdf8}
 *{box-sizing:border-box}
@@ -15,7 +17,9 @@ h1{font-size:20px;margin:4px 0 12px;display:flex;align-items:center;gap:8px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 button,select{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px 14px;font:inherit;min-height:40px}
 button.on{background:var(--acc);color:#04202e;border-color:var(--acc);font-weight:600}
-.tabs{display:flex;gap:6px;flex:1}.tabs button{flex:1;padding:9px 4px}
+.ctl{flex-wrap:nowrap;gap:4px}.ctl button{padding:8px 0;font-size:13px;min-height:38px;min-width:0}
+.tabs{display:flex;gap:4px;flex:1;min-width:0}.tabs button{flex:1;padding:8px 0}#prev,#next{width:34px;flex:none}
+h1 select{padding:4px 8px;min-height:32px;font-size:13px}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
 .card{background:var(--card);border-radius:10px;padding:10px 12px}
 .card .v{font-size:22px;font-weight:700}.card .l{color:var(--mut);font-size:12px}
@@ -37,13 +41,12 @@ button:disabled{opacity:.35}
 </head>
 <body>
 <main>
-  <h1><span class="dot" id="status"></span>Uptimer <span class="mut" style="font-size:13px;font-weight:400" id="sub"></span></h1>
-  <div class="row">
+  <h1><span class="dot" id="status"></span>Uptimer <span class="mut" style="font-size:13px;font-weight:400" id="sub"></span>
+    <select id="target" aria-label="Target" style="margin-left:auto"></select></h1>
+  <div class="row ctl">
+    <button id="prev" aria-label="Previous day">&larr;</button>
     <div class="tabs" id="tabs"></div>
-    <select id="target" aria-label="Target"></select>
-  </div>
-  <div class="nav" id="nav" hidden>
-    <button id="prev">&larr;</button><div class="t" id="daylabel"></div><button id="next">&rarr;</button>
+    <button id="next" aria-label="Next day">&rarr;</button>
   </div>
   <div class="cards">
     <div class="card"><div class="v" id="c-loss">-</div><div class="l">Packet loss</div></div>
@@ -59,11 +62,14 @@ button:disabled{opacity:.35}
 const $ = id => document.getElementById(id);
 const RANGES = {
   '1h': {label:'1 hour', secs:3600, bucket:30},
-  '24h':{label:'24 hours', secs:86400, bucket:300},
-  '7d': {label:'7 days', secs:7*86400, bucket:1800},
-  '30d':{label:'30 days', secs:30*86400, bucket:7200},
+  '3h': {label:'3 hours', secs:3*3600, bucket:60},
+  '6h': {label:'6 hours', secs:6*3600, bucket:120},
+  '12h':{label:'12 hours', secs:12*3600, bucket:300},
+  '1d': {label:'1 day', secs:86400, bucket:300},
+  '3d': {label:'3 days', secs:3*86400, bucket:900},
+  '1w': {label:'1 week', secs:7*86400, bucket:1800},
 };
-let cfg, target, range = '24h', day = null; // day = Date at local midnight, or null
+let cfg, target, range = '1d', day = null; // day = Date at local midnight, or null
 const tzOff = () => -new Date().getTimezoneOffset() * 60;
 const api = async (p, q) => (await fetch('/api/' + p + '?' + new URLSearchParams(q))).json();
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -208,8 +214,7 @@ function firstDay() {
 }
 function render() {
   $('tabs').innerHTML = Object.keys(RANGES).map(k => '<button data-r="' + k + '" class="' + (!day && k === range ? 'on' : '') + '">' + k + '</button>').join('');
-  $('nav').hidden = !day;
-  if (day) $('daylabel').textContent = day.toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'});
+  $('sub').textContent = day ? day.toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'}) : 'ping every ' + cfg.interval + 's';
   const today = new Date(); today.setHours(0,0,0,0);
   const fd = firstDay();
   $('next').disabled = !day || day >= today;
@@ -233,7 +238,6 @@ attachTip($('lat')); attachTip($('loss'));
   cfg = await api('config', {});
   target = cfg.targets[0];
   $('target').innerHTML = cfg.targets.map(t => '<option>' + t + '</option>').join('');
-  $('sub').textContent = 'ping every ' + cfg.interval + 's';
   render();
   setInterval(async () => { cfg = await api('config', {}); if (!day || day.getTime() === new Date().setHours(0,0,0,0)) { load(); } }, 30000);
 })();
